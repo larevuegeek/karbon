@@ -59,11 +59,16 @@ pub fn is_weak_secret(secret: &str) -> bool {
 /// JWT token manager
 #[derive(Clone)]
 pub struct JwtManager {
-    encoding_key: EncodingKey,
-    decoding_key: DecodingKey,
+    /// `None` with an empty secret or a published placeholder: no token is issued or
+    /// accepted.
+    keys: Option<Keys>,
     expiration: i64,
-    /// An empty secret or a published placeholder: no token is issued or accepted.
-    unusable: bool,
+}
+
+#[derive(Clone)]
+struct Keys {
+    encoding: EncodingKey,
+    decoding: DecodingKey,
 }
 
 impl JwtManager {
@@ -73,12 +78,24 @@ impl JwtManager {
     /// it signs nothing and rejects every token. The check lives here and not only in
     /// `App::serve()` so that an application building its own router is covered too.
     pub fn new(secret: &str, expiration: i64) -> Self {
-        Self {
-            encoding_key: EncodingKey::from_secret(secret.as_bytes()),
-            decoding_key: DecodingKey::from_secret(secret.as_bytes()),
-            expiration,
-            unusable: secret.is_empty() || is_placeholder_secret(secret),
-        }
+        // jsonwebtoken refuses to build a key from an empty secret, which is the other
+        // inert case.
+        let keys = if is_placeholder_secret(secret) {
+            None
+        } else {
+            let secret = secret.as_bytes();
+            EncodingKey::from_secret(secret)
+                .ok()
+                .zip(DecodingKey::from_secret(secret).ok())
+                .map(|(encoding, decoding)| Keys { encoding, decoding })
+        };
+        Self { keys, expiration }
+    }
+
+    fn keys(&self) -> Result<&Keys, jsonwebtoken::errors::Error> {
+        self.keys
+            .as_ref()
+            .ok_or_else(|| jsonwebtoken::errors::ErrorKind::InvalidKeyFormat.into())
     }
 
     /// Generate a JWT token for a user (basic — sub only)
@@ -120,9 +137,7 @@ impl JwtManager {
         aud: Option<String>,
         impersonator_id: Option<i64>,
     ) -> Result<String, jsonwebtoken::errors::Error> {
-        if self.unusable {
-            return Err(jsonwebtoken::errors::ErrorKind::InvalidKeyFormat.into());
-        }
+        let keys = self.keys()?;
         let now = Utc::now().timestamp();
         let claims = Claims {
             sub: sub.to_string(),
@@ -136,7 +151,7 @@ impl JwtManager {
             iat: now,
         };
 
-        encode(&Header::default(), &claims, &self.encoding_key)
+        encode(&Header::default(), &claims, &keys.encoding)
     }
 
     /// Validate and decode a JWT token.
@@ -145,23 +160,17 @@ impl JwtManager {
     /// known to everyone, so a token signed with it could be forged at will. Such a secret
     /// means "auth disabled" — every token is rejected, never accepted.
     pub fn verify(&self, token: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
-        if self.unusable {
-            return Err(jsonwebtoken::errors::ErrorKind::InvalidKeyFormat.into());
-        }
         let validation = Validation { validate_aud: false, ..Default::default() };
-        let token_data = decode::<Claims>(token, &self.decoding_key, &validation)?;
+        let token_data = decode::<Claims>(token, &self.keys()?.decoding, &validation)?;
         Ok(token_data.claims)
     }
 
     /// Validate a token and require the given audience (`aud`) claim to match.
     /// Use this for audience-scoped tokens; `verify()` alone does not check `aud`.
     pub fn verify_with_audience(&self, token: &str, audience: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
-        if self.unusable {
-            return Err(jsonwebtoken::errors::ErrorKind::InvalidKeyFormat.into());
-        }
         let mut validation = Validation::default();
         validation.set_audience(&[audience]);
-        let token_data = decode::<Claims>(token, &self.decoding_key, &validation)?;
+        let token_data = decode::<Claims>(token, &self.keys()?.decoding, &validation)?;
         Ok(token_data.claims)
     }
 
@@ -229,7 +238,7 @@ mod tests {
             exp: now + 60,
             iat: now,
         };
-        let token = encode(&Header::default(), &legacy, &EncodingKey::from_secret(SECRET.as_bytes())).unwrap();
+        let token = encode(&Header::default(), &legacy, &EncodingKey::from_secret(SECRET.as_bytes()).unwrap()).unwrap();
 
         let claims = JwtManager::new(SECRET, 60).verify(&token).unwrap();
         assert_eq!(claims.user_id, Some(3));
@@ -255,7 +264,7 @@ mod tests {
                     exp: now + 3600,
                     iat: now,
                 },
-                &EncodingKey::from_secret(placeholder.as_bytes()),
+                &EncodingKey::from_secret(placeholder.as_bytes()).unwrap(),
             )
             .unwrap();
 

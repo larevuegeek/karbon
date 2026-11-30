@@ -11,6 +11,50 @@ patch versions (`0.x.y`) are backwards-compatible fixes and additions. From
 `1.0.0` onward the project will follow [Semantic Versioning](https://semver.org/)
 strictly. Breaking changes are always listed under **Changed** / **Removed**.
 
+## [Unreleased]
+
+> Three additions for applications that outgrow the defaults, all opt-in: an application
+> that uses none of them behaves exactly as before.
+>
+> **Upgrading**: `jsonwebtoken` moves to 12. Nothing changes for an application that only
+> uses `JwtManager` and `AuthGuard`; one that also depends on `jsonwebtoken` itself must
+> move to 12 too (see *Dependencies*).
+
+### Added
+- **Logs in a file**: `App::log_file(path)` or `LOG_FILE=path` also writes the logs to a
+  file, appended to and created with its folder when missing, in plain text;
+  `App::log_file_level(level)` or `LOG_FILE_LEVEL` gives it its own level (`warn` keeps only
+  what deserves a look later). The console is
+  unchanged. A file that cannot be opened is reported on the console and never stops the
+  application. For daemons whose console nobody reads (a NAS, a Windows service).
+- **Application values next to `AppState`**: `App::extension(value)` shares a value (a
+  service, a registry, a player…) with every handler — routes of modules and bundles
+  included — read with the `Extension` extractor, now re-exported as
+  `karbon::http::Extension`. `AppState` itself is unchanged.
+- **UUID primary keys in `CrudRepository`**: `find_by_uuid`, `exists_by_uuid`,
+  `delete_by_uuid` (soft delete honoured), `force_delete_by_uuid`, `restore_by_uuid` and
+  `has_many_by_uuid`, beside the `i64` methods, which do not change. A text column
+  (`CHAR(36)`) under MySQL and SQLite, a native `uuid` column under PostgreSQL, where a string
+  that is not a UUID finds nothing instead of raising a database error.
+
+### Fixed
+- **`#[derive(Insertable)]` under PostgreSQL on a table whose id is not an integer** (a
+  `uuid` the application generates) inserted the row, then returned an error because the id
+  could not be read as a number. It now returns `0`, as MySQL and SQLite already did for a
+  table without an auto-increment. Checked by compilation only, not against a live
+  PostgreSQL server.
+
+### Dependencies
+- **`jsonwebtoken` 11 → 12.** `JwtManager` keeps its API and its behaviour: an empty
+  secret or a published placeholder still issues and accepts nothing. Version 12 rejects
+  empty HMAC keys and unknown critical header extensions. `JwtManager`'s methods and
+  `AppError::Jwt` carry `jsonwebtoken::errors::Error`, so an application that names that
+  type, or passes errors of its own `jsonwebtoken` dependency to `AppError`, must be on 12.
+- Compatible updates: `sqlx` 0.9.1, `hyper` 1.13, `uuid` 1.29.3, `sha2` 0.11.2,
+  `rand` 0.10.4, `lettre` 0.11.24, `redis` 1.8.3 (feature `redis`), `toml` 1.2.3, and the
+  lockfile. Projects created by `karbon new` ask for `sqlx` 0.9.1.
+- Removed two dependencies nothing used: `axum-extra` (framework) and `reqwest` (CLI).
+
 ## [0.5.1] - 2026-11-11
 
 > The first day. A newcomer installs the CLI without compiling it, gets a project whose

@@ -2,6 +2,7 @@
 use axum::Extension;
 use axum::{Router, middleware};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -9,7 +10,6 @@ use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
-use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use super::panic::panic_response;
 use crate::config::Config;
@@ -120,7 +120,13 @@ pub struct App {
     access_control: Option<crate::security::AccessControl>,
     role_hierarchy: Option<RoleHierarchy>,
     error_body: Option<crate::error::ErrorBody>,
+    log_file: Option<PathBuf>,
+    log_file_level: Option<String>,
+    extensions: Vec<RouterExtension>,
 }
+
+/// Puts one value registered with [`App::extension`] on the router.
+type RouterExtension = Box<dyn FnOnce(Router<AppState>) -> Router<AppState> + Send>;
 
 impl App {
     /// Create a new App from environment config
@@ -135,6 +141,9 @@ impl App {
             access_control: None,
             role_hierarchy: None,
             error_body: None,
+            log_file: None,
+            log_file_level: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -148,6 +157,9 @@ impl App {
             access_control: None,
             role_hierarchy: None,
             error_body: None,
+            log_file: None,
+            log_file_level: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -210,14 +222,56 @@ impl App {
         self
     }
 
+    /// Also write the logs to a file, appended to and created with its folder if missing.
+    /// Takes precedence over the `LOG_FILE` variable; `LOG_FILE_LEVEL` sets the file's own
+    /// level (the console's by default). Without either, logs go to the console only, as
+    /// before.
+    ///
+    /// ```ignore
+    /// App::new().log_file(data_dir.join("logs/app.log")).serve().await?;
+    /// ```
+    pub fn log_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.log_file = Some(path.into());
+        self
+    }
+
+    /// Level of the log file (`"warn"`, `"error"`, or a full `RUST_LOG`-style directive).
+    /// Takes precedence over `LOG_FILE_LEVEL`; the console's level by default.
+    pub fn log_file_level(mut self, level: impl Into<String>) -> Self {
+        self.log_file_level = Some(level.into());
+        self
+    }
+
+    /// Share an application value with every handler — the place for what [`AppState`] does
+    /// not carry: a service, a registry, a player… A handler reads it with axum's
+    /// `Extension` extractor (re-exported as [`karbon::http::Extension`](crate::http::Extension)).
+    ///
+    /// The value is cloned for each request: wrap what must be shared, not copied, in an
+    /// `Arc`. A value only known once the database is up — created by a [`Bundle`]'s `boot`
+    /// — is shared the same way: give the bundle a clone of an `Arc<OnceLock<…>>` and
+    /// register another clone here.
+    ///
+    /// ```ignore
+    /// #[derive(Clone)]
+    /// struct Player(Arc<AudioPlayer>);
+    ///
+    /// async fn play(Extension(player): Extension<Player>) -> AppResult<()> { … }
+    ///
+    /// App::new().extension(Player(Arc::new(AudioPlayer::new()))).router(routes).serve().await?;
+    /// ```
+    pub fn extension<T>(mut self, value: T) -> Self
+    where
+        T: Clone + Send + Sync + 'static,
+    {
+        self.extensions
+            .push(Box::new(move |router| router.layer(axum::Extension(value))));
+        self
+    }
+
     /// Initialize tracing/logging
     fn init_tracing(&self) {
-        let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&self.config.log_level));
-
-        tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .init();
+        let log_file = self.log_file.clone().or_else(crate::logger::log_file_from_env);
+        crate::logger::init_tracing(&self.config.log_level, log_file.as_deref(), self.log_file_level.as_deref());
     }
 
     /// Build CORS layer from config
@@ -360,6 +414,11 @@ impl App {
                 .boot(&state)
                 .await
                 .map_err(|e| anyhow::anyhow!("Bundle '{}' boot failed: {}", bundle.name(), e))?;
+        }
+
+        // Application values (`App::extension`), on every route — modules and bundles too.
+        for extend in std::mem::take(&mut self.extensions) {
+            router = extend(router);
         }
 
         // Profiler active in debug builds only

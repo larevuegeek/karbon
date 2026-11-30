@@ -53,6 +53,9 @@ Rules: `int[:min=N][:max=N]`, `string[:minlen=N][:maxlen=N]`, `slug`, `uuid`,
 
 - Multi-driver: **MySQL** (default) / **PostgreSQL** / **SQLite** (feature flags).
 - `CrudRepository`: `find_by_id`, `find_all`, `find_where`, `delete`, soft delete, slug…
+  Tables keyed by a UUID use the `_by_uuid` twins: `find_by_uuid`, `exists_by_uuid`,
+  `delete_by_uuid`, `force_delete_by_uuid`, `restore_by_uuid`, `has_many_by_uuid` (text column
+  under MySQL/SQLite, native `uuid` under PostgreSQL).
 - `SelectBuilder`: typed, parameterized query builder (injection-safe).
 - `Insertable` / `Updatable` (derive): INSERT/UPDATE with `#[timestamps]`, `#[slug_from]`.
 - Relations: `has_many`, belongs-to through `find_by_id`, `load_grouped_by` (no N+1).
@@ -97,3 +100,12 @@ printed at startup. A toolbar is injected at the bottom of HTML pages.
 
 - `http::Module` — contributes routes.
 - `http::Bundle` — routes + a `boot(&AppState)` hook at startup (compile-time plugin).
+- `App::extension(value)` — shares an application value (a service, a registry…) with every
+  handler, read with the `Extension` extractor: what `AppState` does not carry.
+
+## Logs
+
+- The console always, at `LOG_LEVEL` (or `RUST_LOG`).
+- A file on request: `App::log_file(path)` or `LOG_FILE=path` (appended to, folder created),
+  with its own level through `App::log_file_level` or `LOG_FILE_LEVEL` (e.g. `warn`).
+  Without a file, console only.

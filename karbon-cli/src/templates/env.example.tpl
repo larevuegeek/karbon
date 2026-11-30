@@ -4,6 +4,9 @@ PORT=3005
 # HOST=127.0.0.1
 APP_ENV=development
 LOG_LEVEL=info
+# Also write the logs to a file (appended to, folder created), at its own level if set.
+# LOG_FILE=logs/app.log
+# LOG_FILE_LEVEL=warn
 # Language of Karbon's own messages (masked errors, route/form validation): en (default) or fr.
 # APP_LOCALE=fr
 

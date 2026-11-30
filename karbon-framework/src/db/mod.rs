@@ -195,10 +195,13 @@ where
     use sqlx::Row;
 
     let row = query.fetch_one(executor).await?;
-    // `bigserial` is the documented id type; a `serial` (int4) id is read as well.
+    // `bigserial` is the documented id type; a `serial` (int4) id is read as well. Any other
+    // id (a `uuid` the application generated itself) has no number to return: `0`, as MySQL
+    // and SQLite answer for a table without an auto-increment. The row is inserted either
+    // way — this used to report an error for a row that had been written.
     let id = match row.try_get::<i64, _>(0) {
         Ok(id) => id,
-        Err(_) => i64::from(row.try_get::<i32, _>(0)?),
+        Err(_) => row.try_get::<i32, _>(0).map(i64::from).unwrap_or(0),
     };
     Ok(id as u64)
 }
