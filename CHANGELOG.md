@@ -11,7 +11,7 @@ patch versions (`0.x.y`) are backwards-compatible fixes and additions. From
 `1.0.0` onward the project will follow [Semantic Versioning](https://semver.org/)
 strictly. Breaking changes are always listed under **Changed** / **Removed**.
 
-## [Unreleased]
+## [0.5.2] - 2026-11-30
 
 > Three additions for applications that outgrow the defaults, all opt-in: an application
 > that uses none of them behaves exactly as before.

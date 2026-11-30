@@ -3,7 +3,7 @@ name: Release binaries
 # Builds the `karbon` CLI for the common platforms and attaches the archives to a GitHub
 # release, so installing Karbon does not mean compiling the CLI (`install.sh`,
 # `install.ps1`). Two ways to start it:
-#   - push a tag:            git tag v0.5.1 && git push origin v0.5.1
+#   - push a tag:            git tag v0.5.2 && git push origin v0.5.2
 #   - or "Run workflow" on main: the tag v<workspace version> is created at that commit.
 
 on:

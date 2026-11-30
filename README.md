@@ -134,11 +134,11 @@ The driver is a compile-time feature of the `karbon` dependency. To change it la
 
 ```toml
 # SQLite
-karbon = { package = "karbon-framework", version = "0.5.1", default-features = false, features = ["sqlite", "studio"] }
+karbon = { package = "karbon-framework", version = "0.5.2", default-features = false, features = ["sqlite", "studio"] }
 # PostgreSQL
-karbon = { package = "karbon-framework", version = "0.5.1", default-features = false, features = ["postgres", "studio"] }
+karbon = { package = "karbon-framework", version = "0.5.2", default-features = false, features = ["postgres", "studio"] }
 # MySQL / MariaDB (the framework's default feature)
-karbon = { package = "karbon-framework", version = "0.5.1", features = ["studio"] }
+karbon = { package = "karbon-framework", version = "0.5.2", features = ["studio"] }
 ```
 
 Then describe the connection in `.env`: `DB_NAME` alone for SQLite (the file path), or

@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/larevuegeek/karbon/main/install.sh | sh
 #
 # Environment:
-#   KARBON_VERSION      release to install, e.g. 0.5.1 (default: the latest)
+#   KARBON_VERSION      release to install, e.g. 0.5.2 (default: the latest)
 #   KARBON_INSTALL_DIR  where to put the binary (default: ~/.cargo/bin if it exists,
 #                       else ~/.local/bin)
 #   KARBON_DOWNLOAD_URL base URL holding the archives, for a mirror (default: the GitHub

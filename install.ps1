@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/larevuegeek/karbon/main/install.ps1 | iex
 #
 # Environment:
-#   KARBON_VERSION      release to install, e.g. 0.5.1 (default: the latest)
+#   KARBON_VERSION      release to install, e.g. 0.5.2 (default: the latest)
 #   KARBON_INSTALL_DIR  where to put the binary (default: %USERPROFILE%\.cargo\bin if it
 #                       exists, else %LOCALAPPDATA%\karbon\bin)
 #   KARBON_DOWNLOAD_URL base URL holding the archives, for a mirror (default: the GitHub
