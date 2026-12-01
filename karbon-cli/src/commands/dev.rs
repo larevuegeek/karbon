@@ -2,7 +2,7 @@ use crate::config::KarbonConfig;
 use crate::process::{kill_child, spawn_command, spawn_command_with_env};
 use colored::Colorize;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,7 +40,10 @@ pub fn run(config: &KarbonConfig, root: &Path) -> Result<(), String> {
     if let Some(frontend) = &config.frontend {
         println!("  {} Frontend  → {}", "●".green(), format!("http://localhost:{}", frontend.port).cyan());
     }
-    println!("  {} watching {} — backend recompiles on save", "↻".magenta(), "app/src".dimmed());
+    if let Some(dir) = watch_dir(config, root) {
+        let shown = dir.strip_prefix(root).unwrap_or(&dir).display().to_string().replace('\\', "/");
+        println!("  {} watching {} — backend recompiles on save", "↻".magenta(), shown.dimmed());
+    }
     println!("\n  {} to stop\n", "Ctrl+C".bold().yellow());
 
     supervise(config, root, &mut backend, &mut frontend);
@@ -55,7 +58,7 @@ fn supervise(config: &KarbonConfig, root: &Path, backend: &mut Option<Child>, fr
     let r = running.clone();
     ctrlc::set_handler(move || r.store(false, Ordering::SeqCst)).ok();
 
-    let watch_dir = ["app/src", "api/src"].iter().map(|d| root.join(d)).find(|p| p.exists());
+    let watch_dir = watch_dir(config, root);
     let mut last = watch_dir.as_ref().map(|d| latest_mtime(d)).unwrap_or(SystemTime::UNIX_EPOCH);
 
     while running.load(Ordering::SeqCst) {
@@ -93,6 +96,15 @@ fn supervise(config: &KarbonConfig, root: &Path, backend: &mut Option<Child>, fr
         kill_child(&mut child);
     }
     println!("\n  {} Stopped.\n", "✓".green());
+}
+
+/// Sources watched for the backend: the `src/` of its package wherever the workspace puts it
+/// (`app/src` in a project made by `karbon new`), else `app/src` or `api/src` as before.
+fn watch_dir(config: &KarbonConfig, root: &Path) -> Option<PathBuf> {
+    crate::cargo_target::package_dir(root, &config.backend.package)
+        .map(|dir| dir.join("src"))
+        .filter(|dir| dir.exists())
+        .or_else(|| ["app/src", "api/src"].iter().map(|d| root.join(d)).find(|p| p.exists()))
 }
 
 /// Kill the running backend (so the binary is unlocked), rebuild, and restart it.

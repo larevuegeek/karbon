@@ -123,6 +123,7 @@ pub struct App {
     log_file: Option<PathBuf>,
     log_file_level: Option<String>,
     extensions: Vec<RouterExtension>,
+    db_init_sql: Vec<String>,
 }
 
 /// Puts one value registered with [`App::extension`] on the router.
@@ -144,6 +145,7 @@ impl App {
             log_file: None,
             log_file_level: None,
             extensions: Vec::new(),
+            db_init_sql: Vec::new(),
         }
     }
 
@@ -160,6 +162,7 @@ impl App {
             log_file: None,
             log_file_level: None,
             extensions: Vec::new(),
+            db_init_sql: Vec::new(),
         }
     }
 
@@ -232,6 +235,24 @@ impl App {
     /// ```
     pub fn log_file(mut self, path: impl Into<PathBuf>) -> Self {
         self.log_file = Some(path.into());
+        self
+    }
+
+    /// SQL run on every new database connection, before the pool hands it out.
+    ///
+    /// For per-connection settings, which a statement run once at startup would give to a
+    /// single connection of the pool only:
+    ///
+    /// ```ignore
+    /// App::new()
+    ///     .db_init_sql(["PRAGMA synchronous = NORMAL", "PRAGMA cache_size = -64000"])
+    ///     .serve()
+    ///     .await?;
+    /// ```
+    ///
+    /// Nothing runs by default.
+    pub fn db_init_sql<S: Into<String>>(mut self, statements: impl IntoIterator<Item = S>) -> Self {
+        self.db_init_sql.extend(statements.into_iter().map(Into::into));
         self
     }
 
@@ -316,12 +337,14 @@ impl App {
             tracing::info!("Opening SQLite database {}", self.config.db_name);
             #[cfg(not(feature = "sqlite"))]
             tracing::info!("Connecting to database at {}:{}", self.config.db_host, self.config.db_port);
-            let db = Database::connect(&self.config).await?;
+            let settings = crate::db::PoolSettings::from_env(self.config.db_max_connections);
+            let db = Database::connect_with_init(&self.config, &settings, &self.db_init_sql).await?;
             tracing::info!("Database connected");
             db
         } else {
             tracing::info!("No database configured (DB_NAME empty) — running without a database");
-            Database::connect_lazy(&self.config)?
+            let settings = crate::db::PoolSettings::from_env(self.config.db_max_connections.max(1));
+            Database::connect_lazy_with_init(&self.config, &settings, &self.db_init_sql)?
         };
 
         // Fail closed on a missing/weak JWT secret: in production a weak or placeholder

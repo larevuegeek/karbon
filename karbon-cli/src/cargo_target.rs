@@ -27,7 +27,18 @@ pub fn binary_path(root: &Path, profile: &str, package: &str, windows_exe: bool)
     target_dir(root).join(profile).join(name)
 }
 
+/// Folder of the workspace package named `package` (the one holding its `Cargo.toml`), when
+/// cargo knows it: `app/` in a project made by `karbon new`, but any member of a workspace
+/// (`backend/`, `server/`…) otherwise.
+pub fn package_dir(root: &Path, package: &str) -> Option<PathBuf> {
+    parse_package_dir(&cargo_metadata(root)?, package)
+}
+
 fn query_cargo(root: &Path) -> Option<PathBuf> {
+    parse_target_directory(&cargo_metadata(root)?)
+}
+
+fn cargo_metadata(root: &Path) -> Option<Vec<u8>> {
     // `--no-deps`: no dependency resolution, so no network and no lockfile update.
     let output = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--no-deps"])
@@ -36,11 +47,7 @@ fn query_cargo(root: &Path) -> Option<PathBuf> {
         .output()
         .ok()?;
 
-    if !output.status.success() {
-        return None;
-    }
-
-    parse_target_directory(&output.stdout)
+    output.status.success().then_some(output.stdout)
 }
 
 fn parse_target_directory(json: &[u8]) -> Option<PathBuf> {
@@ -54,6 +61,28 @@ fn parse_target_directory(json: &[u8]) -> Option<PathBuf> {
         .map(|metadata| metadata.target_directory)
 }
 
+fn parse_package_dir(json: &[u8], package: &str) -> Option<PathBuf> {
+    #[derive(Deserialize)]
+    struct Package {
+        name: String,
+        manifest_path: PathBuf,
+    }
+
+    #[derive(Deserialize)]
+    struct Metadata {
+        packages: Vec<Package>,
+    }
+
+    serde_json::from_slice::<Metadata>(json)
+        .ok()?
+        .packages
+        .into_iter()
+        .find(|p| p.name == package)?
+        .manifest_path
+        .parent()
+        .map(Path::to_path_buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +93,15 @@ mod tests {
 
         assert_eq!(parse_target_directory(json), Some(PathBuf::from("/srv/app/target")));
         assert_eq!(parse_target_directory(b"not json"), None);
+    }
+
+    #[test]
+    fn finds_the_folder_of_a_workspace_package() {
+        let json = br#"{"packages":[{"name":"server","manifest_path":"/srv/app/backend/Cargo.toml"}],"target_directory":"/srv/app/target"}"#;
+
+        assert_eq!(parse_package_dir(json, "server"), Some(PathBuf::from("/srv/app/backend")));
+        assert_eq!(parse_package_dir(json, "other"), None);
+        assert_eq!(parse_package_dir(b"not json", "server"), None);
     }
 
     /// The CLI is itself a workspace member: cargo answers the workspace root's `target/`,

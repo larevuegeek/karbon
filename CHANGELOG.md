@@ -11,6 +11,28 @@ patch versions (`0.x.y`) are backwards-compatible fixes and additions. From
 `1.0.0` onward the project will follow [Semantic Versioning](https://semver.org/)
 strictly. Breaking changes are always listed under **Changed** / **Removed**.
 
+## [Unreleased]
+
+## [0.5.3] - 2026-12-01
+
+> One opt-in addition and one CLI fix. An application that changes nothing sees no
+> difference: no statement runs on new connections unless it asks for one.
+
+### Added
+- **SQL run on every new database connection**: `App::db_init_sql([...])` (and
+  `Database::connect_with_init` / `connect_lazy_with_init`) runs statements on each
+  connection before the pool hands it out, for per-connection settings that a statement
+  run once at startup gives to a single connection only — SQLite's `synchronous`,
+  `cache_size` and `temp_store` PRAGMAs, or session variables. Opt-in: nothing runs
+  by default, and the pool is built exactly as before.
+
+### Fixed
+- **`karbon dev` watches the backend wherever it lives**: the sources watched for
+  recompilation are the `src/` of the `[backend] package`, found through `cargo metadata`,
+  so a workspace whose backend sits in `backend/` or `server/` reloads on save too.
+  `app/src` and `api/src` remain the fallback; a project made by `karbon new` watches
+  exactly what it watched before.
+
 ## [0.5.2] - 2026-11-30
 
 > Three additions for applications that outgrow the defaults, all opt-in: an application
