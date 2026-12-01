@@ -26,7 +26,9 @@ fn pool_options(settings: &PoolSettings, init: &[String]) -> DbPoolOptions {
         let init = init.clone();
         Box::pin(async move {
             for statement in init.iter() {
-                sqlx::raw_sql(sqlx::AssertSqlSafe(statement.as_str())).execute(&mut *connection).await?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(statement.as_str()))
+                    .execute(&mut *connection)
+                    .await?;
             }
             Ok(())
         })
@@ -57,7 +59,11 @@ impl Database {
     /// connection that happened to run it. SQLite's `synchronous`, `cache_size` and
     /// `temp_store` PRAGMAs are the usual case; MySQL's and PostgreSQL's session variables
     /// work the same way. Each statement runs unprepared, so several can share a string.
-    pub async fn connect_with_init(config: &Config, settings: &PoolSettings, init: &[String]) -> Result<Self, sqlx::Error> {
+    pub async fn connect_with_init(
+        config: &Config,
+        settings: &PoolSettings,
+        init: &[String],
+    ) -> Result<Self, sqlx::Error> {
         let pool = pool_options(settings, init).connect(&config.database_url()).await?;
 
         Ok(Self { pool })
@@ -93,7 +99,11 @@ impl Database {
     }
 
     /// Lazy pool running `init` on every new connection, see [`connect_with_init`](Self::connect_with_init).
-    pub fn connect_lazy_with_init(config: &Config, settings: &PoolSettings, init: &[String]) -> Result<Self, sqlx::Error> {
+    pub fn connect_lazy_with_init(
+        config: &Config,
+        settings: &PoolSettings,
+        init: &[String],
+    ) -> Result<Self, sqlx::Error> {
         let pool = pool_options(settings, init).connect_lazy(&config.database_url())?;
         Ok(Self { pool })
     }
@@ -181,15 +191,21 @@ mod tests {
     #[tokio::test]
     async fn init_statements_reach_every_connection_of_the_pool() {
         let init = ["PRAGMA cache_size = -1234".to_string()];
-        let pool = pool_options(&PoolSettings::from_env(3), &init).connect("sqlite::memory:").await.unwrap();
+        let pool = pool_options(&PoolSettings::from_env(3), &init)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
 
-        // Trois connexions tenues en même temps : trois connexions distinctes du pool.
+        // Three connections held at once: three distinct connections of the pool.
         let mut held = Vec::new();
         for _ in 0..3 {
             held.push(pool.acquire().await.unwrap());
         }
         for connection in &mut held {
-            let size: i64 = sqlx::query_scalar("PRAGMA cache_size").fetch_one(&mut **connection).await.unwrap();
+            let size: i64 = sqlx::query_scalar("PRAGMA cache_size")
+                .fetch_one(&mut **connection)
+                .await
+                .unwrap();
             assert_eq!(size, -1234);
         }
     }
