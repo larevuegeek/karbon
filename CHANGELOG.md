@@ -11,7 +11,12 @@ patch versions (`0.x.y`) are backwards-compatible fixes and additions. From
 `1.0.0` onward the project will follow [Semantic Versioning](https://semver.org/)
 strictly. Breaking changes are always listed under **Changed** / **Removed**.
 
-## [Unreleased]
+## [0.5.4] - 2026-12-21
+
+### Dependencies
+- Compatible updates: `tokio` 1.55, `hyper` 1.13.1, `hyper-util` 0.1.22, `sha2` 0.11.3,
+  `rand` 0.10.5, `lettre` 0.11.26, `redis` 1.8.5 (feature `redis`), and the lockfile. No
+  major version change; nothing to do in an application.
 
 ## [0.5.3] - 2026-12-01
 
