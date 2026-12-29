@@ -11,6 +11,23 @@ patch versions (`0.x.y`) are backwards-compatible fixes and additions. From
 `1.0.0` onward the project will follow [Semantic Versioning](https://semver.org/)
 strictly. Breaking changes are always listed under **Changed** / **Removed**.
 
+## [0.5.5] - 2026-12-29
+
+> One opt-in addition. An application that changes nothing keeps its cookie names, and its
+> users stay signed in.
+
+### Added
+- **Session cookie prefix**: `App::session_cookie_prefix("shop")` or
+  `SESSION_COOKIE_PREFIX=shop` names the session cookies `shop_auth` and `shop_refresh`
+  instead of `karbon_auth` and `karbon_refresh`. A browser shares its cookies between the
+  ports of a host, so two Karbon applications on `localhost` or on the same NAS signed each
+  other out. `login_cookie`, `refresh_cookie`, `refresh_token_from`, `AuthGuard` and the
+  firewall follow the prefix without any change to the application;
+  `security::{auth_cookie_name, refresh_cookie_name}` give the names in use, and
+  `AUTH_COOKIE` / `REFRESH_COOKIE` remain the default ones. An invalid prefix stops the
+  startup. The `csrf_token` cookie keeps its name: applications can share it. Setting a
+  prefix on a deployed application asks its users to sign in once more.
+
 ## [0.5.4] - 2026-12-21
 
 ### Dependencies

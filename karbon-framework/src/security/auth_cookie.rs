@@ -14,19 +14,96 @@
 //! The cookie is `HttpOnly` (scripts cannot read it) and `SameSite=Lax` (another site cannot
 //! make the browser send it with a POST). The CSRF middleware — on by default — adds the
 //! Origin check and the double-submit token on top: keep it enabled for cookie sessions.
+//!
+//! # Several applications on one host
+//!
+//! A browser keeps one cookie jar per host, **whatever the port**: two applications on
+//! `localhost`, or on the same NAS, that use the same cookie names sign each other out.
+//! Give each its own prefix — [`App::session_cookie_prefix`](crate::http::App::session_cookie_prefix)
+//! or `SESSION_COOKIE_PREFIX=shop` — and the cookies become `shop_auth` and `shop_refresh`.
+//! The `csrf_token` cookie keeps its name: its value is only compared with the header sent
+//! along, so applications can share it.
+
+use std::sync::OnceLock;
 
 use axum::http::HeaderMap;
 use axum::http::header::{AUTHORIZATION, COOKIE};
 
-/// Name of the cookie that carries the access token of a browser session.
+/// Default name of the cookie that carries the access token of a browser session; see
+/// [`auth_cookie_name`] for the one in use.
 pub const AUTH_COOKIE: &str = "karbon_auth";
+
+/// Environment variable that names the session cookie prefix.
+pub const SESSION_COOKIE_PREFIX_ENV: &str = "SESSION_COOKIE_PREFIX";
+
+/// The cookie names of a chosen prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CookieNames {
+    auth: String,
+    refresh: String,
+}
+
+static COOKIE_NAMES: OnceLock<CookieNames> = OnceLock::new();
+
+/// Why a session cookie prefix was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CookiePrefixError {
+    #[error("a session cookie prefix is made of 1 to 64 letters, digits, `-` and `_` (got `{0}`)")]
+    Invalid(String),
+    /// Browsers attach rules to these two (HTTPS only, `Path=/`) that the session cookies
+    /// do not follow over plain HTTP: they would silently drop them.
+    #[error("the session cookie prefix cannot start with `__Host-` or `__Secure-` (got `{0}`)")]
+    Reserved(String),
+    #[error("the session cookie prefix is already set to another value")]
+    AlreadySet,
+}
+
+impl CookieNames {
+    fn new(prefix: &str) -> Result<Self, CookiePrefixError> {
+        let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if prefix.is_empty() || prefix.len() > 64 || !prefix.chars().all(allowed) {
+            return Err(CookiePrefixError::Invalid(prefix.to_string()));
+        }
+        let lower = prefix.to_ascii_lowercase();
+        if lower.starts_with("__host-") || lower.starts_with("__secure-") {
+            return Err(CookiePrefixError::Reserved(prefix.to_string()));
+        }
+        Ok(Self { auth: format!("{prefix}_auth"), refresh: format!("{prefix}_refresh") })
+    }
+}
+
+/// Chooses the prefix of the session cookies for the whole application, at startup: with
+/// `"shop"`, `shop_auth` and `shop_refresh`. Without a call, they are [`AUTH_COOKIE`] and
+/// [`REFRESH_COOKIE`].
+///
+/// [`App::serve`](crate::http::App::serve) calls it; call it yourself only where no `App`
+/// runs, such as a test that builds its router. Setting the same prefix again is fine, a
+/// different one is an error: sessions already open would be lost.
+pub fn set_session_cookie_prefix(prefix: &str) -> Result<(), CookiePrefixError> {
+    let names = CookieNames::new(prefix)?;
+    if *COOKIE_NAMES.get_or_init(|| names.clone()) == names {
+        Ok(())
+    } else {
+        Err(CookiePrefixError::AlreadySet)
+    }
+}
+
+/// Name in use of the cookie that carries the access token.
+pub fn auth_cookie_name() -> &'static str {
+    COOKIE_NAMES.get().map_or(AUTH_COOKIE, |names| &names.auth)
+}
+
+/// Name in use of the cookie that carries the refresh token.
+pub fn refresh_cookie_name() -> &'static str {
+    COOKIE_NAMES.get().map_or(REFRESH_COOKIE, |names| &names.refresh)
+}
 
 /// The `Set-Cookie` value that opens a browser session for `max_age_secs`.
 ///
 /// `secure` restricts the cookie to HTTPS: pass [`is_https`] for the request at hand.
 pub fn login_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
     let secure = if secure { "; Secure" } else { "" };
-    format!("{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}")
+    format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}", auth_cookie_name())
 }
 
 /// The `Set-Cookie` value that closes the browser session.
@@ -34,7 +111,8 @@ pub fn logout_cookie(secure: bool) -> String {
     login_cookie("", 0, secure)
 }
 
-/// Name of the cookie that carries the refresh token of a browser session.
+/// Default name of the cookie that carries the refresh token of a browser session; see
+/// [`refresh_cookie_name`] for the one in use.
 pub const REFRESH_COOKIE: &str = "karbon_refresh";
 
 /// The `Set-Cookie` value for the refresh token that renews a browser session.
@@ -45,7 +123,7 @@ pub const REFRESH_COOKIE: &str = "karbon_refresh";
 /// with every request.
 pub fn refresh_cookie(token: &str, max_age_secs: i64, path: &str, secure: bool) -> String {
     let secure = if secure { "; Secure" } else { "" };
-    format!("{REFRESH_COOKIE}={token}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}")
+    format!("{}={token}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}", refresh_cookie_name())
 }
 
 /// The `Set-Cookie` value that removes the refresh token (same `path` as it was set with).
@@ -55,7 +133,7 @@ pub fn clear_refresh_cookie(path: &str, secure: bool) -> String {
 
 /// The refresh token a browser sent, if any.
 pub fn refresh_token_from(headers: &HeaderMap) -> Option<&str> {
-    cookie(headers, REFRESH_COOKIE)
+    cookie(headers, refresh_cookie_name())
 }
 
 /// The non-empty value of the cookie `name`, across every `Cookie` header.
@@ -105,7 +183,7 @@ pub(crate) fn token_from(headers: &HeaderMap) -> Result<&str, NoToken> {
             .ok_or(NoToken::Malformed);
     }
 
-    cookie(headers, AUTH_COOKIE).ok_or(NoToken::Missing)
+    cookie(headers, auth_cookie_name()).ok_or(NoToken::Missing)
 }
 
 /// Where to send the browser after login: `next` when it is a path of this site,
@@ -138,6 +216,26 @@ mod tests {
             headers.append(*name, value.parse().unwrap());
         }
         headers
+    }
+
+    // The prefix in use is global: it is exercised in `tests/session_cookie_prefix.rs`,
+    // which runs in its own process.
+    #[test]
+    fn a_prefix_names_both_cookies() {
+        let names = CookieNames::new("my-shop").unwrap();
+        assert_eq!((names.auth.as_str(), names.refresh.as_str()), ("my-shop_auth", "my-shop_refresh"));
+        assert_eq!(CookieNames::new("karbon").unwrap().auth, AUTH_COOKIE);
+        assert_eq!(CookieNames::new("karbon").unwrap().refresh, REFRESH_COOKIE);
+    }
+
+    #[test]
+    fn a_prefix_that_would_break_the_cookie_is_refused() {
+        for prefix in ["", " ", "a b", "a;b", "a=b", "a\r\nb", "café", &"x".repeat(65)] {
+            assert!(matches!(CookieNames::new(prefix), Err(CookiePrefixError::Invalid(_))), "{prefix:?}");
+        }
+        for prefix in ["__Host-shop", "__secure-shop"] {
+            assert!(matches!(CookieNames::new(prefix), Err(CookiePrefixError::Reserved(_))), "{prefix}");
+        }
     }
 
     #[test]

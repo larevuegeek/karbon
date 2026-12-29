@@ -19,6 +19,9 @@ LOG_LEVEL=info
 JWT_SECRET=change-me-to-a-random-secret
 JWT_EXPIRATION=900
 REFRESH_TOKEN_EXPIRATION=2592000
+# Prefix of the session cookies (default: karbon). Applications on the same host share the
+# browser's cookies whatever their port: give each its own prefix.
+# SESSION_COOKIE_PREFIX=myapp
 
 # CSRF protection (double-submit + same-site Origin check). Set to false only for pure APIs.
 # Keep it on with browser sessions (the `karbon_auth` cookie of `karbon generate auth`).

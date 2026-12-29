@@ -12,8 +12,9 @@ mod security_yaml;
 mod timing;
 
 pub use auth_cookie::{
-    AUTH_COOKIE, REFRESH_COOKIE, clear_refresh_cookie, local_redirect, login_cookie, logout_cookie, refresh_cookie,
-    refresh_token_from,
+    AUTH_COOKIE, CookiePrefixError, REFRESH_COOKIE, SESSION_COOKIE_PREFIX_ENV, auth_cookie_name, clear_refresh_cookie,
+    local_redirect, login_cookie, logout_cookie, refresh_cookie, refresh_cookie_name, refresh_token_from,
+    set_session_cookie_prefix,
 };
 pub use crypto::Crypto;
 pub use firewall::{AccessControl, AccessControlBuilder};

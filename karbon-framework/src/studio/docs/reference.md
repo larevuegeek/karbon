@@ -66,7 +66,8 @@ Rules: `int[:min=N][:max=N]`, `string[:minlen=N][:maxlen=N]`, `slug`, `uuid`,
 ## Security
 
 Argon2id, JWT (15 min access token + 30 day refresh token, stored as a SHA-256 hash), CSRF
-(double submit), AuthGuard (Bearer header, or the `karbon_auth` session cookie for browsers)
+(double submit), AuthGuard (Bearer header, or the `karbon_auth` session cookie for browsers,
+renamed by `App::session_cookie_prefix` or `SESSION_COOKIE_PREFIX`)
 + role hierarchy, `LOGIN_PATH` (browsers without a session are sent to the login page), hardened uploads (magic bytes, path traversal
 protection, SVG sanitization), CORS, compression, request ID, graceful shutdown.
 

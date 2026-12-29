@@ -124,6 +124,7 @@ pub struct App {
     log_file_level: Option<String>,
     extensions: Vec<RouterExtension>,
     db_init_sql: Vec<String>,
+    session_cookie_prefix: Option<String>,
 }
 
 /// Puts one value registered with [`App::extension`] on the router.
@@ -146,6 +147,7 @@ impl App {
             log_file_level: None,
             extensions: Vec::new(),
             db_init_sql: Vec::new(),
+            session_cookie_prefix: None,
         }
     }
 
@@ -163,6 +165,7 @@ impl App {
             log_file_level: None,
             extensions: Vec::new(),
             db_init_sql: Vec::new(),
+            session_cookie_prefix: None,
         }
     }
 
@@ -263,6 +266,22 @@ impl App {
         self
     }
 
+    /// Prefix of the session cookies: with `"shop"`, `shop_auth` and `shop_refresh` instead of
+    /// `karbon_auth` and `karbon_refresh`. Takes precedence over `SESSION_COOKIE_PREFIX`.
+    ///
+    /// A browser shares its cookies between the ports of a host: two applications on
+    /// `localhost` or on the same NAS need different prefixes, or signing in to one signs
+    /// the other out. Changing the prefix of a deployed application asks its users to sign
+    /// in once more. An invalid prefix stops the startup.
+    ///
+    /// ```ignore
+    /// App::new().session_cookie_prefix("shop").router(routes).serve().await?;
+    /// ```
+    pub fn session_cookie_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.session_cookie_prefix = Some(prefix.into());
+        self
+    }
+
     /// Share an application value with every handler — the place for what [`AppState`] does
     /// not carry: a service, a registry, a player… A handler reads it with axum's
     /// `Extension` extractor (re-exported as [`karbon::http::Extension`](crate::http::Extension)).
@@ -330,6 +349,15 @@ impl App {
             crate::error::set_error_body(body);
         }
         crate::security::activate_hierarchy(role_hierarchy.clone());
+
+        if let Some(prefix) = cookie_prefix_from(
+            self.session_cookie_prefix.take(),
+            std::env::var(crate::security::SESSION_COOKIE_PREFIX_ENV).ok(),
+        ) {
+            crate::security::set_session_cookie_prefix(&prefix).map_err(|e| {
+                anyhow::anyhow!("Session cookies ({}): {e}", crate::security::SESSION_COOKIE_PREFIX_ENV)
+            })?;
+        }
 
         let db = if self.config.has_database() {
             // SQLite has no host or port: its "address" is the file named by DB_NAME.
@@ -685,6 +713,11 @@ fn login_path_from(value: Option<&str>) -> anyhow::Result<Option<std::sync::Arc<
     }
 }
 
+/// The session cookie prefix: the one set in code, then a non-empty `SESSION_COOKIE_PREFIX`.
+fn cookie_prefix_from(code: Option<String>, env: Option<String>) -> Option<String> {
+    code.or_else(|| env.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
+}
+
 fn bind_ip(host: Option<&str>) -> std::net::IpAddr {
     use std::net::{IpAddr, Ipv4Addr};
     let all = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
@@ -723,12 +756,23 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_ip, jwt_secret_refusal};
+    use super::{bind_ip, cookie_prefix_from, jwt_secret_refusal};
     use crate::config::Environment;
     use std::net::IpAddr;
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_cookie_prefix_set_in_code_wins_and_an_empty_variable_is_ignored() {
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(cookie_prefix_from(some("shop"), some("other")), some("shop"));
+        assert_eq!(cookie_prefix_from(None, some(" other ")), some("other"));
+        assert_eq!(cookie_prefix_from(None, some("  ")), None);
+        assert_eq!(cookie_prefix_from(None, None), None);
+        // Refused at startup rather than silently replaced by the default.
+        assert_eq!(cookie_prefix_from(some(""), some("other")), some(""));
     }
 
     /// The scaffolded `.env` paired the public placeholder with `APP_ENV=development`,
